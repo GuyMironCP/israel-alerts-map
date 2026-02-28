@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>מפת התרעות - ישראל</title>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <!-- Leaflet MarkerCluster CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif;
+      background: #1a1a2e;
+      color: #e0e0e0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── TOP BAR ── */
+    #topbar {
+      background: #16213e;
+      border-bottom: 2px solid #e53935;
+      padding: 10px 18px;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+      z-index: 1000;
+      flex-shrink: 0;
+    }
+
+    #topbar h1 {
+      font-size: 1.2rem;
+      color: #ef5350;
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .siren-icon { font-size: 1.4rem; animation: pulse 1.2s infinite; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    .separator { width: 1px; height: 30px; background: #333; flex-shrink: 0; }
+
+    /* ── TIME CONTROL ── */
+    #time-control {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    #time-control label {
+      font-size: 0.85rem;
+      color: #aaa;
+      white-space: nowrap;
+    }
+
+    .preset-btn {
+      padding: 5px 12px;
+      border: 1px solid #555;
+      background: #0f3460;
+      color: #ccc;
+      border-radius: 16px;
+      cursor: pointer;
+      font-size: 0.8rem;
+      transition: all 0.2s;
+      white-space: nowrap;
+    }
+    .preset-btn:hover { background: #1a4a7a; border-color: #ef5350; }
+    .preset-btn.active { background: #e53935; border-color: #ef5350; color: #fff; font-weight: 600; }
+
+    #custom-input {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    #custom-value {
+      width: 60px;
+      padding: 4px 8px;
+      background: #0f3460;
+      border: 1px solid #555;
+      border-radius: 8px;
+      color: #fff;
+      font-size: 0.85rem;
+      text-align: center;
+    }
+    #custom-value:focus { outline: none; border-color: #ef5350; }
+
+    #custom-unit {
+      padding: 4px 8px;
+      background: #0f3460;
+      border: 1px solid #555;
+      border-radius: 8px;
+      color: #fff;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    #custom-unit:focus { outline: none; border-color: #ef5350; }
+
+    #apply-btn {
+      padding: 5px 14px;
+      background: #e53935;
+      border: none;
+      border-radius: 8px;
+      color: #fff;
+      font-size: 0.85rem;
+      cursor: pointer;
+      font-weight: 600;
+      transition: background 0.2s;
+    }
+    #apply-btn:hover { background: #c62828; }
+
+    /* ── STATUS BAR ── */
+    #status-bar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-right: auto;
+      flex-wrap: wrap;
+    }
+
+    #alert-count {
+      background: #e53935;
+      color: #fff;
+      border-radius: 12px;
+      padding: 3px 10px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      min-width: 60px;
+      text-align: center;
+    }
+    #alert-count.zero { background: #2d5a2d; }
+
+    #live-badge {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.8rem;
+      color: #66bb6a;
+    }
+    .live-dot {
+      width: 8px; height: 8px;
+      background: #66bb6a;
+      border-radius: 50%;
+      animation: blink 1.5s infinite;
+    }
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.2; }
+    }
+
+    #refresh-timer { font-size: 0.75rem; color: #777; white-space: nowrap; }
+
+    #refresh-btn {
+      padding: 5px 12px;
+      background: #1a3a5c;
+      border: 1px solid #446;
+      border-radius: 8px;
+      color: #aaa;
+      font-size: 0.8rem;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    #refresh-btn:hover { border-color: #ef5350; color: #fff; }
+
+    /* ── MAP ── */
+    #map {
+      flex: 1;
+      width: 100%;
+    }
+
+    /* ── LEAFLET POPUP OVERRIDE ── */
+    .leaflet-popup-content-wrapper {
+      background: #1e2a3a;
+      color: #e0e0e0;
+      border: 1px solid #e53935;
+      border-radius: 8px;
+    }
+    .leaflet-popup-tip { background: #1e2a3a; }
+    .popup-content { font-size: 0.9rem; line-height: 1.6; }
+    .popup-city-he { font-size: 1.1rem; font-weight: 700; color: #ef5350; }
+    .popup-city-en { color: #aaa; font-size: 0.8rem; }
+    .popup-time { margin-top: 4px; color: #90caf9; font-size: 0.82rem; }
+    .popup-live { color: #66bb6a; font-weight: 600; }
+    .popup-approx { color: #ffb74d; font-size: 0.75rem; }
+    .popup-type { color: #ce93d8; font-size: 0.8rem; margin-top: 2px; }
+
+    /* ── ALERT TYPE FILTER ── */
+    #filter-control {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    #filter-control label {
+      font-size: 0.85rem;
+      color: #aaa;
+      white-space: nowrap;
+    }
+    .filter-btn {
+      padding: 5px 13px;
+      border: 2px solid #444;
+      background: #1a1a2e;
+      color: #888;
+      border-radius: 16px;
+      cursor: pointer;
+      font-size: 0.82rem;
+      transition: all 0.18s;
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      user-select: none;
+    }
+    .filter-btn .cat-dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      opacity: 0.4;
+      transition: opacity 0.18s;
+    }
+    .filter-btn:hover { border-color: #666; color: #ccc; }
+    .filter-btn:hover .cat-dot { opacity: 0.7; }
+    .filter-btn.active { color: #fff; }
+    .filter-btn.active .cat-dot { opacity: 1; }
+    .filter-btn[data-cat="1"].active  { border-color: #e53935; background: rgba(229,57,53,0.15); }
+    .filter-btn[data-cat="13"].active { border-color: #43a047; background: rgba(67,160,71,0.15); }
+    .filter-btn[data-cat="14"].active { border-color: #ffb300; background: rgba(255,179,0,0.15); }
+
+    /* ── LATEST STATUS TOGGLE ── */
+    #latest-toggle {
+      padding: 5px 14px;
+      border: 2px solid #444;
+      background: #1a1a2e;
+      color: #888;
+      border-radius: 16px;
+      cursor: pointer;
+      font-size: 0.82rem;
+      transition: all 0.18s;
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      user-select: none;
+    }
+    #latest-toggle:hover { border-color: #7e57c2; color: #ccc; }
+    #latest-toggle.active {
+      border-color: #7e57c2;
+      background: rgba(126,87,194,0.2);
+      color: #ce93d8;
+      font-weight: 600;
+    }
+    /* dim category buttons when latest-only is on, to signal they act as a post-filter */
+    body.latest-mode .filter-btn { opacity: 0.6; }
+    body.latest-mode .filter-btn.active { opacity: 1; }
+
+    /* ── SIDEBAR / LEGEND ── */
+    #legend {
+      position: absolute;
+      bottom: 30px;
+      left: 14px;
+      background: rgba(22, 33, 62, 0.92);
+      border: 1px solid #333;
+      border-radius: 8px;
+      padding: 10px 14px;
+      z-index: 999;
+      font-size: 0.8rem;
+      line-height: 1.8;
+    }
+    .legend-row { display: flex; align-items: center; gap: 8px; }
+    .legend-dot {
+      width: 14px; height: 14px; border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* ── LOADING OVERLAY ── */
+    #loading {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(22, 33, 62, 0.92);
+      border: 1px solid #e53935;
+      border-radius: 10px;
+      padding: 20px 30px;
+      z-index: 2000;
+      text-align: center;
+      display: none;
+    }
+    .spinner {
+      width: 32px; height: 32px;
+      border: 3px solid #333;
+      border-top-color: #e53935;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin: 0 auto 10px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── ERROR TOAST ── */
+    #toast {
+      position: absolute;
+      top: 80px; left: 50%;
+      transform: translateX(-50%);
+      background: #c62828;
+      color: #fff;
+      padding: 10px 20px;
+      border-radius: 8px;
+      z-index: 3000;
+      display: none;
+      font-size: 0.9rem;
+      max-width: 400px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div id="topbar">
+  <h1><span class="siren-icon">🚨</span> מפת התרעות ישראל</h1>
+
+  <div class="separator"></div>
+
+  <div id="time-control">
+    <label>הצג התרעות מ:</label>
+    <button class="preset-btn" data-hours="0.25">15 דק'</button>
+    <button class="preset-btn" data-hours="1">שעה</button>
+    <button class="preset-btn" data-hours="6">6 שעות</button>
+    <button class="preset-btn" data-hours="12">12 שעות</button>
+    <button class="preset-btn active" data-hours="24">24 שעות</button>
+    <div id="custom-input">
+      <input id="custom-value" type="number" min="1" max="9999" placeholder="48" />
+      <select id="custom-unit">
+        <option value="hours">שעות</option>
+        <option value="minutes">דקות</option>
+      </select>
+      <button id="apply-btn">החל</button>
+    </div>
+  </div>
+
+  <div class="separator"></div>
+
+  <div id="filter-control">
+    <label>סוג התרעה:</label>
+    <button class="filter-btn active" data-cat="1">
+      <span class="cat-dot" style="background:#e53935;"></span>טילים ורקטות
+    </button>
+    <button class="filter-btn" data-cat="13">
+      <span class="cat-dot" style="background:#43a047;"></span>ניתן לצאת מהמרחב
+    </button>
+    <button class="filter-btn" data-cat="14">
+      <span class="cat-dot" style="background:#ffb300;"></span>התרעה צפויה בקרוב
+    </button>
+  </div>
+
+  <button id="latest-toggle" title="הצג מצב נוכחי בלבד — סמן אחד לכל עיר בצבע ההתרעה האחרונה">
+    📍 מצב נוכחי בלבד
+  </button>
+
+  <div class="separator"></div>
+
+  <div id="status-bar">
+    <div id="alert-count" class="zero">0 התרעות</div>
+    <div id="live-badge"><span class="live-dot"></span>חי</div>
+    <div id="refresh-timer">מתרענן בעוד 30 שנ'</div>
+    <button id="refresh-btn">↺ רענן</button>
+  </div>
+</div>
+
+<!-- MAP -->
+<div id="map"></div>
+
+<!-- LEGEND -->
+<div id="legend">
+  <div id="legend-rockets">
+    <div class="legend-row"><span class="legend-dot" style="background:#e53935;"></span> טילים ורקטות</div>
+  </div>
+  <div id="legend-allclear" style="display:none">
+    <div class="legend-row"><span class="legend-dot" style="background:#43a047;"></span> ניתן לצאת מהמרחב</div>
+  </div>
+  <div id="legend-warning" style="display:none">
+    <div class="legend-row"><span class="legend-dot" style="background:#ffb300;"></span> התרעה צפויה בקרוב</div>
+  </div>
+  <div class="legend-row" style="margin-top:4px"><span class="legend-dot" style="background:#ff6f00; border:2px solid #fff;"></span> פעיל כעת</div>
+  <div class="legend-row"><span class="legend-dot" style="background:#888; border:2px dashed #ffb74d;"></span> מיקום משוער</div>
+</div>
+
+<!-- LOADING -->
+<div id="loading">
+  <div class="spinner"></div>
+  <div>טוען נתונים...</div>
+</div>
+
+<!-- ERROR TOAST -->
+<div id="toast"></div>
+
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- MarkerCluster JS -->
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+
+<script>
+// ── CONFIG ──────────────────────────────────────────────────────────────────
+const API_BASE = window.location.origin;
+const REFRESH_INTERVAL_SEC = 30;
+
+// ── CATEGORY CONFIG ───────────────────────────────────────────────────────────
+const CAT_COLORS = {
+  rockets:  { base: '#e53935', live: '#ff6f00' },
+  allclear: { base: '#43a047', live: '#00c853' },
+  warning:  { base: '#ffb300', live: '#ff6f00' },
+  other:    { base: '#7e57c2', live: '#ff6f00' },
+};
+
+// ── STATE ────────────────────────────────────────────────────────────────────
+let currentHours = 24;
+let selectedCategories = new Set([1]); // category IDs currently active
+let latestOnly = false;                // show one marker per city (latest alert wins)
+let refreshTimer = null;
+let secondsLeft = REFRESH_INTERVAL_SEC;
+let map, clusterGroup;
+let liveAlertCities = new Set();
+
+// ── MAP INIT ─────────────────────────────────────────────────────────────────
+map = L.map('map', {
+  center: [31.5, 34.9],
+  zoom: 8,
+  zoomControl: true,
+}).setView([31.5, 34.9], 8);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  maxZoom: 18,
+}).addTo(map);
+
+clusterGroup = L.markerClusterGroup({
+  maxClusterRadius: 40,
+  showCoverageOnHover: false,
+  iconCreateFunction: function(cluster) {
+    const markers = cluster.getAllChildMarkers();
+    const count = cluster.getChildCount();
+    const hasLive = markers.some(m => m.options.isLive);
+    // Pick dominant category color from cluster members
+    const catKey = markers[0]?.options.catKey || 'rockets';
+    const colors = CAT_COLORS[catKey] || CAT_COLORS.rockets;
+    const color = hasLive ? colors.live : colors.base;
+    return L.divIcon({
+      html: `<div style="
+        background:${color};
+        width:36px; height:36px;
+        border-radius:50%;
+        display:flex; align-items:center; justify-content:center;
+        color:#fff; font-weight:700; font-size:13px;
+        border: 2px solid #fff;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+      ">${count}</div>`,
+      className: '',
+      iconSize: [36, 36],
+      iconAnchor: [18, 18],
+    });
+  }
+});
+map.addLayer(clusterGroup);
+
+// ── ICON FACTORY ─────────────────────────────────────────────────────────────
+function makeIcon(isLive, isApprox, catKey) {
+  const colors = CAT_COLORS[catKey] || CAT_COLORS.rockets;
+  const color = isLive ? colors.live : colors.base;
+  const border = isApprox ? '2px dashed #ffb74d' : '2px solid #fff';
+  const size = isLive ? 22 : 18;
+  return L.divIcon({
+    html: `<div style="
+      background:${color};
+      width:${size}px; height:${size}px;
+      border-radius:50%;
+      border:${border};
+      box-shadow: 0 2px 6px rgba(0,0,0,0.6);
+    "></div>`,
+    className: '',
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    popupAnchor: [0, -(size / 2 + 2)],
+  });
+}
+
+// ── POPUP FACTORY ────────────────────────────────────────────────────────────
+function formatTime(timeStr) {
+  try {
+    const d = new Date(timeStr.replace(' ', 'T'));
+    return d.toLocaleString('he-IL', {
+      day: '2-digit', month: '2-digit', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
+  } catch { return timeStr; }
+}
+
+function makePopup(alert) {
+  const liveTag = alert.is_live
+    ? '<div class="popup-live">⚡ פעיל כעת!</div>'
+    : '';
+  const approxTag = alert.approximate
+    ? '<div class="popup-approx">* מיקום משוער</div>'
+    : '';
+  const typeTag = alert.alert_type
+    ? `<div class="popup-type">${alert.alert_type}</div>`
+    : '';
+  return `<div class="popup-content">
+    <div class="popup-city-he">${alert.city}</div>
+    <div class="popup-city-en">${alert.city_en}</div>
+    ${typeTag}
+    <div class="popup-time">🕐 ${formatTime(alert.time)}</div>
+    ${liveTag}${approxTag}
+  </div>`;
+}
+
+// ── RENDER ALERTS ────────────────────────────────────────────────────────────
+function renderAlerts(historyAlerts, liveAlerts) {
+  clusterGroup.clearLayers();
+  liveAlertCities.clear();
+
+  // Mark live cities
+  liveAlerts.forEach(a => liveAlertCities.add(a.city));
+
+  const allAlerts = [...liveAlerts, ...historyAlerts];
+  // In latest-only mode: one marker per city (live alerts listed first, so they win).
+  // In normal mode: one marker per city+time, so multiple events per city are shown.
+  const seen = new Set();
+
+  allAlerts.forEach(alert => {
+    const key = latestOnly ? alert.city : `${alert.city}|${alert.time}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+
+    const catKey = alert.category_key || 'rockets';
+    const marker = L.marker([alert.lat, alert.lon], {
+      icon: makeIcon(alert.is_live, alert.approximate, catKey),
+      isLive: alert.is_live,
+      catKey: catKey,
+    });
+    marker.bindPopup(makePopup(alert));
+    clusterGroup.addLayer(marker);
+  });
+
+  // Update count badge
+  const total = seen.size;
+  const countEl = document.getElementById('alert-count');
+  const liveCount = liveAlerts.length;
+  const liveStr = liveCount > 0 ? ` (${liveCount} פעיל)` : '';
+  countEl.textContent = `${total} התרעות${liveStr}`;
+  countEl.className = total === 0 ? 'zero' : '';
+
+  // Show / hide legend rows based on selected categories
+  document.getElementById('legend-rockets').style.display  = selectedCategories.has(1)  ? '' : 'none';
+  document.getElementById('legend-allclear').style.display = selectedCategories.has(13) ? '' : 'none';
+  document.getElementById('legend-warning').style.display  = selectedCategories.has(14) ? '' : 'none';
+}
+
+// ── FETCH & REFRESH ──────────────────────────────────────────────────────────
+async function fetchData() {
+  showLoading(true);
+  try {
+    const [histRes, liveRes] = await Promise.all([
+      fetch(`${API_BASE}/api/alerts?hours=${currentHours}&categories=${[...selectedCategories].join(',')}&latest_only=${latestOnly}`),
+      fetch(`${API_BASE}/api/live`),
+    ]);
+
+    if (!histRes.ok) throw new Error(`History API error: ${histRes.status}`);
+    const histData = await histRes.json();
+    const liveData = liveRes.ok ? await liveRes.json() : { alerts: [] };
+
+    renderAlerts(histData.alerts || [], liveData.alerts || []);
+  } catch (err) {
+    showToast(`שגיאה בטעינת נתונים: ${err.message}`);
+  } finally {
+    showLoading(false);
+  }
+}
+
+function startRefreshCycle() {
+  clearInterval(refreshTimer);
+  secondsLeft = REFRESH_INTERVAL_SEC;
+  updateTimerDisplay();
+
+  refreshTimer = setInterval(() => {
+    secondsLeft -= 1;
+    updateTimerDisplay();
+    if (secondsLeft <= 0) {
+      secondsLeft = REFRESH_INTERVAL_SEC;
+      fetchData();
+    }
+  }, 1000);
+}
+
+function updateTimerDisplay() {
+  document.getElementById('refresh-timer').textContent =
+    `מתרענן בעוד ${secondsLeft} שנ'`;
+}
+
+// ── LATEST STATUS TOGGLE ─────────────────────────────────────────────────────
+document.getElementById('latest-toggle').addEventListener('click', () => {
+  latestOnly = !latestOnly;
+  document.getElementById('latest-toggle').classList.toggle('active', latestOnly);
+  document.body.classList.toggle('latest-mode', latestOnly);
+  fetchData();
+  startRefreshCycle();
+});
+
+// ── FILTER CONTROL ───────────────────────────────────────────────────────────
+document.querySelectorAll('.filter-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const cat = parseInt(btn.dataset.cat);
+    if (selectedCategories.has(cat)) {
+      // Don't allow deselecting the last one
+      if (selectedCategories.size === 1) return;
+      selectedCategories.delete(cat);
+      btn.classList.remove('active');
+    } else {
+      selectedCategories.add(cat);
+      btn.classList.add('active');
+    }
+    fetchData();
+    startRefreshCycle();
+  });
+});
+
+// ── TIME CONTROL ─────────────────────────────────────────────────────────────
+document.querySelectorAll('.preset-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentHours = parseFloat(btn.dataset.hours);
+    fetchData();
+    startRefreshCycle();
+  });
+});
+
+document.getElementById('apply-btn').addEventListener('click', () => {
+  const val = parseFloat(document.getElementById('custom-value').value);
+  const unit = document.getElementById('custom-unit').value;
+  if (!val || val <= 0) { showToast('אנא הזן ערך חוקי'); return; }
+
+  document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+  currentHours = unit === 'minutes' ? val / 60 : val;
+  fetchData();
+  startRefreshCycle();
+});
+
+document.getElementById('custom-value').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('apply-btn').click();
+});
+
+document.getElementById('refresh-btn').addEventListener('click', () => {
+  secondsLeft = REFRESH_INTERVAL_SEC;
+  fetchData();
+  startRefreshCycle();
+});
+
+// ── HELPERS ──────────────────────────────────────────────────────────────────
+function showLoading(show) {
+  document.getElementById('loading').style.display = show ? 'block' : 'none';
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  setTimeout(() => { el.style.display = 'none'; }, 4000);
+}
+
+// ── BOOT ─────────────────────────────────────────────────────────────────────
+fetchData();
+startRefreshCycle();
+</script>
+</body>
+</html>
