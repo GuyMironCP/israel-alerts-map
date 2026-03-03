@@ -6,8 +6,7 @@ import requests
 
 CITIES_PATH = Path(__file__).parent.parent / "data" / "cities.json"
 
-# New endpoint (old GetAlarmsHistory.aspx now returns HTML)
-HISTORY_URL = "https://www.oref.org.il/warningMessages/alert/History/AlertsHistory.json"
+HISTORY_URL = "https://alerts-history.oref.org.il/Shared/Ajax/GetAlarmsHistory.aspx?lang=he&mode=1"
 LIVE_URL = "https://www.oref.org.il/WarningMessages/alert/alerts.json"
 
 HEADERS = {
@@ -132,9 +131,13 @@ def fetch_history(
 
             alert_date_str = item.get("alertDate", "")
             try:
-                alert_dt = datetime.strptime(alert_date_str, "%Y-%m-%d %H:%M:%S")
+                # New API uses ISO format: "2026-03-02T08:06:00"
+                alert_dt = datetime.strptime(alert_date_str, "%Y-%m-%dT%H:%M:%S")
             except ValueError:
-                continue
+                try:
+                    alert_dt = datetime.strptime(alert_date_str, "%Y-%m-%d %H:%M:%S")
+                except ValueError:
+                    continue
 
             if alert_dt < since:
                 continue
@@ -147,13 +150,17 @@ def fetch_history(
             if not coords:
                 continue
 
-            cat_info = CATEGORIES.get(cat_id, {"key": "other", "label_he": item.get("title", ""), "label_en": "Alert"})
+            # Reconstruct full timestamp: date from alertDate + time from time field
+            time_of_day = item.get("time", alert_date_str[11:])
+            time_str = f"{alert_date_str[:10]} {time_of_day}"
+
+            cat_info = CATEGORIES.get(cat_id, {"key": "other", "label_he": item.get("category_desc", ""), "label_en": "Alert"})
             results.append({
                 "city": city_name,
                 "city_en": coords.get("name_en", city_name),
                 "lat": coords["lat"],
                 "lon": coords["lon"],
-                "time": alert_date_str,
+                "time": time_str,
                 "is_live": False,
                 "approximate": coords.get("approximate", False),
                 "category": cat_id,

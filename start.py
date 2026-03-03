@@ -59,18 +59,21 @@ def start_tunnel():
         print("    Download: https://github.com/cloudflare/cloudflared/releases/latest\n")
         return
 
-    pattern = re.compile(r"https://[\w-]+\.trycloudflare\.com")
+    pattern = re.compile(r"https://[\w.-]+\.trycloudflare\.com")
+    found = False
     for line in proc.stdout:
-        m = pattern.search(line)
-        if m:
-            public_url = m.group(0)
-            bar = "=" * 54
-            print(f"\n{bar}")
-            print(f"  📱 Open on your phone: {public_url}")
-            print(f"{bar}")
-            print_qr(public_url)
-            print(f"{bar}\n")
-            break
+        print(f"[cloudflared] {line}", end="")  # show all output for debugging
+        if not found:
+            m = pattern.search(line)
+            if m:
+                found = True
+                public_url = m.group(0)
+                bar = "=" * 54
+                print(f"\n{bar}")
+                print(f"  📱 Open on your phone: {public_url}")
+                print(f"{bar}")
+                print_qr(public_url)
+                print(f"{bar}\n")
 
     proc.wait()
 

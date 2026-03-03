@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from alerts import CATEGORIES, fetch_history, fetch_live_alerts
+from alerts import CATEGORIES, fetch_history, fetch_live_alerts, load_cities
 
 app = FastAPI(title="Israel Missile Alert Map")
 
@@ -58,6 +58,18 @@ def get_live():
     """Return currently active alerts (real-time)."""
     live = fetch_live_alerts()
     return JSONResponse({"alerts": live})
+
+
+@app.get("/api/cities")
+def get_cities():
+    """Return all known cities with coordinates, sorted by English name."""
+    db = load_cities()
+    cities = sorted(
+        [{"name_he": k, "name_en": v.get("name_en", k), "lat": v["lat"], "lon": v["lon"]}
+         for k, v in db.items()],
+        key=lambda c: c["name_en"],
+    )
+    return JSONResponse({"cities": cities})
 
 
 @app.get("/api/health")

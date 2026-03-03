@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Location Alert Status — Israel Alerts</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --active-color:   #c62828;
+      --active-bg:      #ffebee;
+      --active-border:  #ef9a9a;
+      --incoming-color: #e65100;
+      --incoming-bg:    #fff3e0;
+      --incoming-border:#ffcc80;
+      --allclear-color: #2e7d32;
+      --allclear-bg:    #e8f5e9;
+      --allclear-border:#a5d6a7;
+      --neutral-color:  #455a64;
+      --neutral-bg:     #eceff1;
+      --neutral-border: #cfd8dc;
+      --card-bg:        #ffffff;
+      --page-bg:        #f0f2f5;
+      --text:           #212121;
+      --muted:          #6b7280;
+      --border:         #e5e7eb;
+      --header-bg:      #1a1a2e;
+      --header-accent:  #ef5350;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: var(--page-bg); color: var(--text); display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+    /* ── HEADER ── */
+    header {
+      background: var(--header-bg);
+      border-bottom: 2px solid var(--header-accent);
+      padding: 10px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header h1 { color: #ef5350; font-size: 1.15rem; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+    .nav-links { display: flex; gap: 12px; align-items: center; }
+    .nav-links a { color: #90caf9; text-decoration: none; font-size: 0.85rem; white-space: nowrap; }
+    .nav-links a:hover { text-decoration: underline; }
+
+    /* ── CONTROLS ── */
+    #controls {
+      background: var(--card-bg);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: flex-end;
+      flex-shrink: 0;
+      z-index: 500;
+    }
+    .ctrl-group { display: flex; flex-direction: column; gap: 3px; position: relative; }
+    .ctrl-group label { font-size: 0.72rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+    .ctrl-group input[type="text"],
+    .ctrl-group input[type="number"] {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 0.88rem;
+      outline: none;
+      background: #fff;
+      color: var(--text);
+      transition: border-color 0.15s;
+    }
+    .ctrl-group input:focus { border-color: #1565c0; }
+    #city-input { min-width: 200px; }
+
+    /* City autocomplete dropdown */
+    #city-dropdown {
+      position: absolute;
+      top: calc(100% + 2px);
+      left: 0;
+      min-width: 260px;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.15);
+      max-height: 220px;
+      overflow-y: auto;
+      z-index: 9999;
+      display: none;
+    }
+    .city-opt {
+      padding: 8px 12px;
+      cursor: pointer;
+      font-size: 0.88rem;
+      border-bottom: 1px solid #f3f4f6;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .city-opt:last-child { border-bottom: none; }
+    .city-opt:hover, .city-opt.focused { background: #eff6ff; }
+    .city-opt .he { color: var(--muted); font-size: 0.8rem; }
+
+    /* Number inputs with unit */
+    .ctrl-with-unit { display: flex; align-items: center; gap: 5px; }
+    .ctrl-with-unit input[type="number"] { width: 72px; }
+    .unit { font-size: 0.8rem; color: var(--muted); }
+
+    /* Buttons */
+    .icon-btn {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 13px;
+      font-size: 0.83rem;
+      cursor: pointer;
+      background: #fff;
+      color: var(--text);
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+    .icon-btn:hover { background: #f3f4f6; }
+    .icon-btn.active { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+    .icon-btn.sound-on { background: #065f46; color: #fff; border-color: #065f46; }
+    .icon-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .icon-btn.loading span.spin { display: inline-block; animation: spin 0.7s linear infinite; margin-right: 3px; }
+
+    #refresh-info { font-size: 0.8rem; color: var(--muted); white-space: nowrap; padding-bottom: 2px; }
+
+    /* ── MAIN LAYOUT ── */
+    #main {
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      gap: 14px;
+      padding: 14px;
+      flex: 1;
+      overflow: hidden;
+      min-height: 0;
+    }
+    #left-col { display: flex; flex-direction: column; gap: 12px; overflow: hidden; min-height: 0; }
+    #right-col { overflow-y: auto; min-height: 0; }
+
+    /* ── STATUS CARD ── */
+    #status-card {
+      border-radius: 14px;
+      padding: 22px 20px 18px;
+      text-align: center;
+      transition: background 0.35s, border-color 0.35s;
+      border: 2px solid var(--neutral-border);
+      background: var(--neutral-bg);
+      flex-shrink: 0;
+    }
+    #status-card.active   { background: var(--active-bg);   border-color: var(--active-border);   }
+    #status-card.incoming { background: var(--incoming-bg); border-color: var(--incoming-border); }
+    #status-card.allclear { background: var(--allclear-bg); border-color: var(--allclear-border); }
+
+    @keyframes pulse-active { 0%,100% { box-shadow: 0 0 0 0 rgba(198,40,40,0.4); } 60% { box-shadow: 0 0 0 10px rgba(198,40,40,0); } }
+    #status-card.active { animation: pulse-active 1.8s infinite; }
+
+    #status-icon { font-size: 2.8rem; line-height: 1; margin-bottom: 8px; }
+    #status-label { font-size: 1.25rem; font-weight: 700; margin-bottom: 4px; }
+    #status-card.active   #status-label { color: var(--active-color); }
+    #status-card.incoming #status-label { color: var(--incoming-color); }
+    #status-card.allclear #status-label { color: var(--allclear-color); }
+    #status-card.neutral  #status-label { color: var(--neutral-color); }
+    #status-sub { font-size: 0.88rem; color: var(--muted); }
+
+    #status-stats {
+      display: flex;
+      justify-content: center;
+      gap: 22px;
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(0,0,0,0.08);
+    }
+    .stat { text-align: center; }
+    .stat-val { font-size: 1.5rem; font-weight: 700; color: var(--text); }
+    .stat-key { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted); }
+
+    /* ── MAP ── */
+    #map {
+      flex: 1;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      min-height: 180px;
+    }
+
+    /* ── HISTORY PANEL ── */
+    #history-panel {
+      background: var(--card-bg);
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      overflow: hidden;
+    }
+    #history-panel h2 { font-size: 0.95rem; font-weight: 700; color: var(--neutral-color); margin-bottom: 4px; flex-shrink: 0; }
+    #history-meta { font-size: 0.78rem; color: var(--muted); margin-bottom: 12px; flex-shrink: 0; }
+    #history-list { overflow-y: auto; flex: 1; }
+
+    .alert-item {
+      display: flex;
+      gap: 10px;
+      padding: 9px 2px;
+      border-bottom: 1px solid var(--border);
+      align-items: flex-start;
+    }
+    .alert-item:last-child { border-bottom: none; }
+
+    .a-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; margin-top: 5px; }
+    .a-dot.rockets  { background: #e53935; }
+    .a-dot.allclear { background: #43a047; }
+    .a-dot.warning  { background: #ffb300; }
+
+    .a-body { flex: 1; min-width: 0; }
+    .a-city { font-weight: 600; font-size: 0.88rem; }
+    .a-city-en { font-size: 0.78rem; color: var(--muted); }
+    .a-meta { font-size: 0.75rem; color: var(--muted); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .a-dist { font-weight: 700; color: #1d4ed8; }
+    .a-live { background: #fef9c3; color: #854d0e; border-radius: 8px; padding: 1px 6px; font-weight: 600; }
+
+    .cat-badge { border-radius: 10px; padding: 2px 7px; font-size: 0.7rem; font-weight: 600; }
+    .cat-badge.rockets  { background: #fee2e2; color: #b91c1c; }
+    .cat-badge.allclear { background: #dcfce7; color: #15803d; }
+    .cat-badge.warning  { background: #fef3c7; color: #92400e; }
+
+    .empty-msg { text-align: center; color: var(--muted); padding: 32px 16px; font-size: 0.9rem; }
+
+    /* ── RESPONSIVE ── */
+    @media (max-width: 800px) {
+      body { overflow: auto; }
+      #main { grid-template-columns: 1fr; overflow: visible; height: auto; }
+      #left-col { overflow: visible; }
+      #right-col { overflow: visible; min-height: 300px; }
+      #history-panel { height: auto; min-height: 300px; }
+      #map { min-height: 250px; height: 250px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <h1>🎯 Location Alert Status</h1>
+  <div class="nav-links">
+    <a href="/">🗺️ Alert Map</a>
+  </div>
+</header>
+
+<!-- CONTROLS -->
+<div id="controls">
+  <!-- City -->
+  <div class="ctrl-group" id="city-wrap">
+    <label>City</label>
+    <input type="text" id="city-input" placeholder="Search city…" autocomplete="off" />
+    <div id="city-dropdown"></div>
+  </div>
+
+  <!-- Radius -->
+  <div class="ctrl-group">
+    <label>Radius</label>
+    <div class="ctrl-with-unit">
+      <input type="number" id="radius-input" value="3" min="1" max="300" step="1" />
+      <span class="unit">km</span>
+    </div>
+  </div>
+
+  <!-- Active window -->
+  <div class="ctrl-group">
+    <label>Alert active for</label>
+    <div class="ctrl-with-unit">
+      <input type="number" id="window-input" value="15" min="1" max="120" step="1" />
+      <span class="unit">min</span>
+    </div>
+  </div>
+
+  <!-- History -->
+  <div class="ctrl-group">
+    <label>History</label>
+    <div class="ctrl-with-unit">
+      <input type="number" id="hours-input" value="12" min="1" max="120" step="1" />
+      <span class="unit">h</span>
+    </div>
+  </div>
+
+  <!-- Action buttons -->
+  <div class="ctrl-group">
+    <label>&nbsp;</label>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button class="icon-btn" id="now-btn" onclick="manualRefresh()">↺ Refresh</button>
+      <button class="icon-btn active" id="auto-btn" onclick="toggleAuto()">⟳ Auto ON</button>
+      <button class="icon-btn" id="sound-btn" onclick="toggleSound()">🔇 Sound</button>
+      <button class="icon-btn" onclick="copyLink()" title="Copy shareable link">🔗 Share</button>
+    </div>
+  </div>
+
+  <div id="refresh-info">—</div>
+</div>
+
+<!-- MAIN -->
+<div id="main">
+  <!-- LEFT: status + map -->
+  <div id="left-col">
+    <div id="status-card" class="neutral">
+      <div id="status-icon">🏙️</div>
+      <div id="status-label">Select a City</div>
+      <div id="status-sub">Choose a city and radius above to monitor</div>
+      <div id="status-stats" style="display:none">
+        <div class="stat">
+          <div class="stat-val" id="stat-alerts">0</div>
+          <div class="stat-key">alerts in range</div>
+        </div>
+        <div class="stat">
+          <div class="stat-val" id="stat-cities">0</div>
+          <div class="stat-key">cities hit</div>
+        </div>
+        <div class="stat">
+          <div class="stat-val" id="stat-ago">—</div>
+          <div class="stat-key">last alert</div>
+        </div>
+        <div class="stat">
+          <div class="stat-val" id="stat-nearest">—</div>
+          <div class="stat-key">nearest 🚨</div>
+        </div>
+      </div>
+      <div id="status-location" style="font-size:0.75rem;color:var(--muted);margin-top:10px;"></div>
+    </div>
+    <div id="map"></div>
+  </div>
+
+  <!-- RIGHT: history list -->
+  <div id="right-col">
+    <div id="history-panel">
+      <h2>📋 Alert History in Range</h2>
+      <div id="history-meta"></div>
+      <div id="history-list">
+        <div class="empty-msg">Select a city to see nearby alerts.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── CONSTANTS ──────────────────────────────────────────────────────────────────
+const CAT = {
+  1:  { key: 'rockets',  label: 'Missiles & Rockets', color: '#e53935' },
+  13: { key: 'allclear', label: 'All Clear',           color: '#43a047' },
+  14: { key: 'warning',  label: 'Incoming Warning',    color: '#ffb300' },
+};
+
+const STATUS_DEF = {
+  NONE:     { cls: 'neutral',  icon: '🏙️',  label: 'Select a City',                      sub: 'Choose a city and radius above to monitor' },
+  ACTIVE:   { cls: 'active',   icon: '🚨',  label: 'Active Alert — Stay Protected!',      sub: 'Missile / rocket alert in your area right now' },
+  INCOMING: { cls: 'incoming', icon: '⚠️',  label: 'Possible Incoming — Get Ready!',      sub: 'Warning issued: alerts may sound soon in your area' },
+  ALLCLEAR: { cls: 'allclear', icon: '✅',  label: 'All Clear — Back to Normal',          sub: 'No active threats detected in your area' },
+};
+
+// ── STATE ──────────────────────────────────────────────────────────────────────
+let allCities   = [];
+let selectedCity = null;   // { name_he, name_en, lat, lon }
+let autoRefresh  = true;
+let soundEnabled = false;
+let countdownSec = 30;
+let countdownTimer = null;
+let lastStatus   = 'NONE';
+let map = null, radiusCircle = null, centerMarker = null;
+let alertMarkers = [];
+
+// ── UTILS ──────────────────────────────────────────────────────────────────────
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) ** 2
+          + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+function fmtAgo(isoStr) {
+  const ms = Date.now() - new Date(isoStr.replace(' ', 'T')).getTime();
+  const m = Math.floor(ms / 60000);
+  if (m < 1)  return 'Just now';
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  return `${h}h ${m % 60}m ago`;
+}
+
+function fmtTime(str) {
+  // "2025-06-15 14:32:07" → show date only if not today
+  const today = new Date().toISOString().slice(0, 10);
+  const date  = str.slice(0, 10);
+  const time  = str.slice(11, 16);
+  return date === today ? time : `${date.slice(5).replace('-', '/')} ${time}`;
+}
+
+// ── SOUND ─────────────────────────────────────────────────────────────────────
+function playAlertSound() {
+  if (!soundEnabled) return;
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [[700, 0], [900, 0.28], [700, 0.56]].forEach(([freq, when]) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.frequency.value = freq; osc.type = 'sine';
+      const t = ctx.currentTime + when;
+      gain.gain.setValueAtTime(0.45, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.start(t); osc.stop(t + 0.22);
+    });
+  } catch (_) {}
+}
+
+function toggleSound() {
+  soundEnabled = !soundEnabled;
+  const btn = document.getElementById('sound-btn');
+  btn.textContent = soundEnabled ? '🔔 Sound' : '🔇 Sound';
+  btn.classList.toggle('sound-on', soundEnabled);
+}
+
+// ── LOADING STATE ─────────────────────────────────────────────────────────────
+function setLoading(on) {
+  const btn = document.getElementById('now-btn');
+  btn.disabled = on;
+  btn.classList.toggle('loading', on);
+  btn.innerHTML = on ? '<span class="spin">↺</span> Refreshing…' : '↺ Refresh';
+}
+
+// ── AUTO-REFRESH ───────────────────────────────────────────────────────────────
+function toggleAuto() {
+  autoRefresh = !autoRefresh;
+  const btn = document.getElementById('auto-btn');
+  btn.textContent = `⟳ Auto ${autoRefresh ? 'ON' : 'OFF'}`;
+  btn.classList.toggle('active', autoRefresh);
+  if (autoRefresh) resetCountdown();
+  else { clearInterval(countdownTimer); updateRefreshInfo('Auto-refresh paused'); }
+}
+
+function resetCountdown() {
+  clearInterval(countdownTimer);
+  countdownSec = 30;
+  countdownTimer = setInterval(() => {
+    countdownSec--;
+    if (countdownSec <= 0) { refresh(); countdownSec = 30; }
+    if (autoRefresh) updateRefreshInfo(`Auto-refresh in ${countdownSec}s`);
+  }, 1000);
+  updateRefreshInfo(`Auto-refresh in ${countdownSec}s`);
+}
+
+function updateRefreshInfo(msg) {
+  document.getElementById('refresh-info').textContent = msg;
+}
+
+// ── CITY AUTOCOMPLETE ──────────────────────────────────────────────────────────
+let dropdownFocusIdx = -1;
+
+async function loadCities() {
+  const res = await fetch('/api/cities');
+  const data = await res.json();
+  allCities = data.cities;
+}
+
+function showDropdown(query) {
+  const dd = document.getElementById('city-dropdown');
+  if (!query || query.length < 1) { dd.style.display = 'none'; return; }
+  const q = query.toLowerCase();
+  const matches = allCities
+    .filter(c => c.name_en.toLowerCase().includes(q) || c.name_he.includes(query))
+    .slice(0, 25);
+
+  if (matches.length === 0) { dd.style.display = 'none'; return; }
+
+  dd.innerHTML = '';
+  dropdownFocusIdx = -1;
+  matches.forEach((c, i) => {
+    const item = document.createElement('div');
+    item.className = 'city-opt';
+    item.dataset.idx = i;
+    item.innerHTML = `<span>${c.name_en}</span><span class="he">${c.name_he}</span>`;
+    item.addEventListener('mousedown', e => { e.preventDefault(); selectCity(c); });
+    dd.appendChild(item);
+  });
+  dd._matches = matches;
+  dd.style.display = 'block';
+}
+
+function selectCity(city) {
+  selectedCity = city;
+  document.getElementById('city-input').value = city.name_en;
+  document.getElementById('city-dropdown').style.display = 'none';
+  updateURL();
+  refresh();
+}
+
+document.getElementById('city-input').addEventListener('input', e => showDropdown(e.target.value));
+document.getElementById('city-input').addEventListener('blur', () => {
+  setTimeout(() => { document.getElementById('city-dropdown').style.display = 'none'; }, 150);
+});
+document.getElementById('city-input').addEventListener('keydown', e => {
+  const dd = document.getElementById('city-dropdown');
+  const items = dd.querySelectorAll('.city-opt');
+  if (dd.style.display === 'none' || !items.length) return;
+  if (e.key === 'ArrowDown') { e.preventDefault(); dropdownFocusIdx = Math.min(dropdownFocusIdx + 1, items.length - 1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); dropdownFocusIdx = Math.max(dropdownFocusIdx - 1, 0); }
+  else if (e.key === 'Enter' && dropdownFocusIdx >= 0) { e.preventDefault(); selectCity(dd._matches[dropdownFocusIdx]); return; }
+  else if (e.key === 'Escape') { dd.style.display = 'none'; return; }
+  items.forEach((it, i) => it.classList.toggle('focused', i === dropdownFocusIdx));
+  if (dropdownFocusIdx >= 0) items[dropdownFocusIdx].scrollIntoView({ block: 'nearest' });
+});
+
+// ── MAP ────────────────────────────────────────────────────────────────────────
+function initMap() {
+  map = L.map('map', { zoomControl: true }).setView([31.5, 34.8], 8);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap contributors', maxZoom: 18,
+  }).addTo(map);
+}
+
+function updateMap(alerts) {
+  if (!map || !selectedCity) return;
+  const radius = Number(document.getElementById('radius-input').value) || 25;
+
+  if (radiusCircle)  { map.removeLayer(radiusCircle); radiusCircle = null; }
+  if (centerMarker)  { map.removeLayer(centerMarker); centerMarker = null; }
+  alertMarkers.forEach(m => map.removeLayer(m)); alertMarkers = [];
+
+  radiusCircle = L.circle([selectedCity.lat, selectedCity.lon], {
+    radius: radius * 1000, color: '#1d4ed8', fillColor: '#1d4ed8', fillOpacity: 0.06, weight: 2, dashArray: '6 4',
+  }).addTo(map);
+
+  centerMarker = L.circleMarker([selectedCity.lat, selectedCity.lon], {
+    radius: 9, color: '#fff', fillColor: '#1d4ed8', fillOpacity: 1, weight: 2.5,
+  }).bindPopup(`<b>${selectedCity.name_en}</b><br><span style="color:#666">${selectedCity.name_he}</span>`).addTo(map);
+
+  const seen = new Set();
+  alerts.forEach(a => {
+    const key = `${a.lat.toFixed(4)},${a.lon.toFixed(4)}`;
+    if (seen.has(key)) return; seen.add(key);
+    const cat = CAT[a.category] || CAT[1];
+    const m = L.circleMarker([a.lat, a.lon], {
+      radius: a.is_live ? 9 : 6,
+      color: cat.color, fillColor: cat.color, fillOpacity: 0.75, weight: a.is_live ? 2.5 : 1.5,
+    }).bindPopup(`<b>${a.city_en || a.city}</b><br>${a.city}<br>${cat.label}${a.is_live ? '<br><b>🔴 LIVE</b>' : ''}`).addTo(map);
+    alertMarkers.push(m);
+  });
+
+  map.fitBounds(radiusCircle.getBounds(), { padding: [16, 16] });
+}
+
+// ── STATUS ────────────────────────────────────────────────────────────────────
+function determineStatus(alerts) {
+  const windowMs = Number(document.getElementById('window-input').value) * 60000 || 600000;
+  const now = Date.now();
+
+  // Live alerts always count regardless of time window
+  if (alerts.some(a => a.is_live && a.category === 1))  return 'ACTIVE';
+  if (alerts.some(a => a.is_live && a.category === 14)) return 'INCOMING';
+
+  // For history: per city, keep only the most recent alert within the window
+  const cityLatest = {};
+  alerts.forEach(a => {
+    if (a.is_live) return;
+    const t = new Date(a.time.replace(' ', 'T')).getTime();
+    if (now - t > windowMs) return;
+    if (!cityLatest[a.city] || t > new Date(cityLatest[a.city].time.replace(' ', 'T')).getTime()) {
+      cityLatest[a.city] = a;
+    }
+  });
+
+  const recent = Object.values(cityLatest);
+  if (recent.some(a => a.category === 1))  return 'ACTIVE';
+  if (recent.some(a => a.category === 14)) return 'INCOMING';
+  // cat=13 (all-clear) or nothing recent → all clear
+  return 'ALLCLEAR';
+}
+
+function renderStatus(status, alerts) {
+  const def  = STATUS_DEF[status];
+  const card = document.getElementById('status-card');
+  card.className = def.cls;
+  document.getElementById('status-icon').textContent  = def.icon;
+  document.getElementById('status-label').textContent = def.label;
+  document.getElementById('status-sub').textContent   = def.sub;
+
+  // Show monitoring context
+  if (selectedCity) {
+    const radius = document.getElementById('radius-input').value;
+    document.getElementById('status-location').textContent =
+      `Monitoring: ${selectedCity.name_en} (${selectedCity.name_he}) · ${radius} km radius`;
+  }
+
+  if (status !== 'NONE') {
+    document.getElementById('status-stats').style.display = 'flex';
+    const histAlerts = alerts.filter(a => !a.is_live);
+    document.getElementById('stat-alerts').textContent = histAlerts.length;
+    document.getElementById('stat-cities').textContent = new Set(histAlerts.map(a => a.city)).size;
+
+    const sorted = [...histAlerts].sort((a, b) => b.time.localeCompare(a.time));
+    document.getElementById('stat-ago').textContent = sorted.length ? fmtAgo(sorted[0].time) : '—';
+
+    // Nearest rocket alert distance
+    const rockets = alerts.filter(a => a.category === 1 && a._dist !== undefined);
+    if (rockets.length) {
+      const nearest = Math.min(...rockets.map(a => a._dist));
+      document.getElementById('stat-nearest').textContent =
+        nearest < 0.5 ? 'Your city' : `${nearest.toFixed(1)} km`;
+    } else {
+      document.getElementById('stat-nearest').textContent = 'None';
+    }
+  }
+
+  if (status === 'ACTIVE' && lastStatus !== 'ACTIVE') playAlertSound();
+  lastStatus = status;
+}
+
+// ── HISTORY LIST ──────────────────────────────────────────────────────────────
+function renderHistory(alerts) {
+  const list = document.getElementById('history-list');
+  const meta = document.getElementById('history-meta');
+  list.innerHTML = '';
+
+  // Deduplicate by city+time+category
+  const seen = new Set();
+  const deduped = alerts.filter(a => {
+    const k = `${a.city}|${a.time}|${a.category}`;
+    if (seen.has(k)) return false; seen.add(k); return true;
+  });
+
+  // Separate live from history
+  // Sort: rockets first, then by distance asc, then by time desc
+  const liveAlerts = deduped.filter(a => a.is_live);
+  const histAlerts = deduped.filter(a => !a.is_live).sort((a, b) => {
+    if (a.category !== b.category) {
+      const catPriority = { 1: 0, 14: 1, 13: 2 };
+      return (catPriority[a.category] ?? 3) - (catPriority[b.category] ?? 3);
+    }
+    if ((a._dist ?? 0) !== (b._dist ?? 0)) return (a._dist ?? 0) - (b._dist ?? 0);
+    return b.time.localeCompare(a.time);
+  });
+
+  const hours = document.getElementById('hours-input').value;
+  const radius = document.getElementById('radius-input').value;
+  meta.textContent = `${deduped.length} alert(s) within ${radius} km · last ${hours}h`;
+
+  if (deduped.length === 0) {
+    list.innerHTML = '<div class="empty-msg">No alerts found in this area for the selected time range.</div>';
+    return;
+  }
+
+  const renderItem = (a) => {
+    const cat = CAT[a.category] || CAT[1];
+    const dist = selectedCity
+      ? haversine(selectedCity.lat, selectedCity.lon, a.lat, a.lon)
+      : null;
+    const distStr = dist !== null
+      ? (dist < 0.5 ? 'Your city' : `${dist.toFixed(1)} km`)
+      : '';
+
+    const el = document.createElement('div');
+    el.className = 'alert-item';
+    el.innerHTML = `
+      <div class="a-dot ${cat.key}"></div>
+      <div class="a-body">
+        <div class="a-city">${a.city}${a.city_en ? '' : ''}</div>
+        <div class="a-city-en">${a.city_en || ''}</div>
+        <div class="a-meta">
+          ${a.is_live ? '<span class="a-live">🔴 LIVE</span>' : `<span>${fmtTime(a.time)}</span>`}
+          ${distStr ? `<span class="a-dist">${distStr}</span>` : ''}
+          <span class="cat-badge ${cat.key}">${cat.label}</span>
+          ${a.approximate ? '<span title="Approximate location">~</span>' : ''}
+        </div>
+      </div>`;
+    list.appendChild(el);
+  };
+
+  liveAlerts.forEach(renderItem);
+  histAlerts.forEach(renderItem);
+}
+
+// ── MAIN REFRESH ──────────────────────────────────────────────────────────────
+async function refresh() {
+  if (!selectedCity) return;
+
+  const radius = Number(document.getElementById('radius-input').value) || 3;
+  const hours  = Number(document.getElementById('hours-input').value) || 12;
+
+  setLoading(true);
+  try {
+    const [histRes, liveRes] = await Promise.all([
+      fetch(`/api/alerts?hours=${hours}&categories=1,13,14`),
+      fetch('/api/live'),
+    ]);
+    const histData = await histRes.json();
+    const liveData = await liveRes.json();
+
+    const all = [
+      ...histData.alerts,
+      ...liveData.alerts.map(a => ({ ...a, is_live: true })),
+    ];
+
+    // Filter by radius and attach distance
+    const inRange = all
+      .map(a => ({ ...a, _dist: haversine(selectedCity.lat, selectedCity.lon, a.lat, a.lon) }))
+      .filter(a => a._dist <= radius);
+
+    const status = determineStatus(inRange);
+    renderStatus(status, inRange);
+    renderHistory(inRange);
+    updateMap(inRange);
+
+    const now = new Date().toLocaleTimeString();
+    updateRefreshInfo(autoRefresh ? `Updated ${now} · next in ${countdownSec}s` : `Updated ${now}`);
+    if (autoRefresh) resetCountdown();
+
+  } catch (err) {
+    console.error('Refresh error:', err);
+    updateRefreshInfo('⚠ Error fetching data');
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function manualRefresh() {
+  if (!selectedCity) return;
+  clearInterval(countdownTimer);
+  await refresh();
+  if (autoRefresh) resetCountdown();
+}
+
+// ── URL SHARING ───────────────────────────────────────────────────────────────
+function updateURL() {
+  if (!selectedCity) return;
+  const p = new URLSearchParams({
+    city:   selectedCity.name_en,
+    radius: document.getElementById('radius-input').value,
+    window: document.getElementById('window-input').value,
+    hours:  document.getElementById('hours-input').value,
+  });
+  history.replaceState(null, '', '#' + p.toString());
+}
+
+function copyLink() {
+  updateURL();
+  navigator.clipboard.writeText(location.href).then(() => {
+    const btn = document.querySelector('[onclick="copyLink()"]');
+    const orig = btn.textContent;
+    btn.textContent = '✓ Copied!';
+    setTimeout(() => btn.textContent = orig, 1800);
+  });
+}
+
+function loadFromURL() {
+  const hash = location.hash.slice(1);
+  if (!hash) return;
+  const p = new URLSearchParams(hash);
+  if (p.get('radius')) document.getElementById('radius-input').value = p.get('radius');
+  if (p.get('window')) document.getElementById('window-input').value = p.get('window');
+  if (p.get('hours'))  document.getElementById('hours-input').value  = p.get('hours');
+  return p.get('city') || null;
+}
+
+// ── WIRE UP PARAM CHANGES ─────────────────────────────────────────────────────
+['radius-input', 'window-input', 'hours-input'].forEach(id => {
+  document.getElementById(id).addEventListener('change', () => {
+    updateURL();
+    if (selectedCity) refresh();
+  });
+});
+
+// ── INIT ──────────────────────────────────────────────────────────────────────
+async function init() {
+  initMap();
+  await loadCities();
+
+  const cityFromURL = loadFromURL();
+  if (cityFromURL) {
+    const city = allCities.find(c => c.name_en.toLowerCase() === cityFromURL.toLowerCase());
+    if (city) {
+      document.getElementById('city-input').value = city.name_en;
+      selectedCity = city;
+      refresh();
+    }
+  }
+
+  resetCountdown();
+}
+
+init();
+</script>
+</body>
+</html>
